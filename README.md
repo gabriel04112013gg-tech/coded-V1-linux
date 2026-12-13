@@ -24,6 +24,12 @@
 
 ![Repositório no GitHub](docs/github-home.png)
 
+## Interface do CODE
+
+Captura real do TUI executando `~/.local/bin/coded` — logo rebrandado, sessão ativa, prompt e agente padrão:
+
+![Interface do CODE](docs/coded-interface-tui.png)
+
 ## Modos e arquitetura
 
 O **OpenCode** é o motor; o **CODE** é a camada de identidade, modos, trava e preservação adicionada sobre ele. Detalhes em [MODOS.md](MODOS.md).

@@ -1,0 +1,115 @@
+#!/usr/bin/env python3
+"""Captura uma foto real de um site para o modo PENSATIVO do CODE.
+
+Uso: coded-pensativo-shot <url> [--no-preview] [--width 1280] [--height 800]
+
+Salva o PNG em ~/Área de trabalho/etc./CODE-Pensativo/, imprime o caminho,
+um link Markdown e uma mini-prévia em ASCII (para funcionar em qualquer terminal).
+A captura é feita com Chromium headless — não é imagem gerada nem inventada.
+"""
+
+import argparse
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+from datetime import datetime
+from pathlib import Path
+from urllib.parse import urlparse
+
+OUT_DIR = Path.home() / "Área de trabalho" / "etc./CODE-Pensativo"
+RAMP = " .:-=+*#%@"
+
+
+def slug(url: str) -> str:
+    host = urlparse(url).netloc or "site"
+    host = re.sub(r"[^a-z0-9.-]+", "-", host.lower()).strip("-.")
+    return (host or "site")[:60]
+
+
+def capture(url: str, out: Path, width: int, height: int) -> None:
+    chromium = shutil.which("chromium") or shutil.which("chromium-browser") or shutil.which("google-chrome")
+    if not chromium:
+        raise RuntimeError("Chromium não encontrado no PATH")
+
+    profile = Path(tempfile.mkdtemp(prefix="coded-pensativo-", dir="/tmp/opencode"))
+    cmd = [
+        chromium,
+        "--headless",
+        "--no-sandbox",
+        "--disable-gpu",
+        "--disable-dev-shm-usage",
+        "--hide-scrollbars",
+        "--no-first-run",
+        "--disable-extensions",
+        f"--user-data-dir={profile}",
+        f"--window-size={width},{height}",
+        "--virtual-time-budget=5000",
+        f"--screenshot={out}",
+        url,
+    ]
+    try:
+        proc = subprocess.run(cmd, capture_output=True, text=True, timeout=60)
+        if not out.exists() or out.stat().st_size < 1000:
+            detail = (proc.stderr or proc.stdout or "").strip().splitlines()
+            tail = " | ".join(detail[-3:]) if detail else "sem saída do Chromium"
+            raise RuntimeError(f"Chromium não gerou a imagem (exit {proc.returncode}): {tail}")
+    except subprocess.TimeoutExpired:
+        raise RuntimeError("Chromium excedeu 60s ao carregar a página")
+    finally:
+        shutil.rmtree(profile, ignore_errors=True)
+
+
+def ascii_preview(path: Path, cols: int = 72) -> str:
+    try:
+        from PIL import Image
+    except ImportError:
+        return "(prévia ASCII indisponível: Pillow não instalado)"
+    with Image.open(path) as img:
+        img = img.convert("L")
+        ratio = img.height / img.width
+        rows = max(6, min(24, int(cols * ratio * 0.5)))
+        img = img.resize((cols, rows))
+        px = img.load()
+        lines = []
+        for y in range(rows):
+            lines.append("".join(RAMP[min(len(RAMP) - 1, px[x, y] * len(RAMP) // 256)] for x in range(cols)))
+    return "\n".join(lines)
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description="Captura real de site para o modo PENSATIVO")
+    ap.add_argument("url", help="URL http(s) a capturar")
+    ap.add_argument("--no-preview", action="store_true", help="não imprimir prévia ASCII")
+    ap.add_argument("--width", type=int, default=1280)
+    ap.add_argument("--height", type=int, default=800)
+    args = ap.parse_args()
+
+    parsed = urlparse(args.url)
+    if parsed.scheme not in ("http", "https") or not parsed.netloc:
+        print(f"erro: URL inválida (use http:// ou https://): {args.url}", file=sys.stderr)
+        return 2
+
+    OUT_DIR.mkdir(parents=True, exist_ok=True)
+    stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
+    out = OUT_DIR / f"{stamp}-{slug(args.url)}.png"
+
+    try:
+        capture(args.url, out, args.width, args.height)
+    except Exception as exc:  # honestidade: nunca fingir sucesso
+        print(f"erro ao capturar {args.url}: {exc}", file=sys.stderr)
+        return 1
+
+    print(f"📸 Captura real: {out}")
+    print(f"![Captura do site]({out})")
+    if not args.no_preview:
+        print("--- prévia (ASCII, gerada do PNG) ---")
+        print(ascii_preview(out))
+        print("--- fim da prévia ---")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -1,0 +1,17 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=Pip Pet
+GenericName=Desktop Pet
+Comment=Pequeno robô que passeia pela área de trabalho
+Exec=/usr/bin/python3 /home/gabriel-137/Projetos/PetDesktop/petctl.py on
+Icon=pip-pet
+Terminal=false
+Categories=Utility;
+Keywords=pet;desktop;opencode;ollama;coded;
+StartupNotify=false
+Actions=off;
+
+[Desktop Action off]
+Name=Desligar Pip
+Exec=/usr/bin/python3 /home/gabriel-137/Projetos/PetDesktop/petctl.py off

@@ -1,0 +1,101 @@
+#!/usr/bin/env bash
+# CODE (coded-V1) — reaplica o rebrand no binário do OpenCode e ajusta a versão do CODE.
+# O coded NUNCA baixa nem executa `opencode upgrade`: quem instala o binário é o usuário.
+# Uso: coded-update [VERSAO_CODE] [CAMINHO_DO_BINARIO]
+set -euo pipefail
+
+DEFAULT_BIN="${HOME}/.opencode/bin/opencode"
+REBRAND="${HOME}/.local/share/coded/rebrand.py"
+VERSION_FILE="${HOME}/.local/share/coded/VERSION"
+WRAPPER="${HOME}/.local/bin/coded"
+
+first="${1:-}"
+if [[ "$first" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+  TARGET_VERSION="$first"
+  BIN="${2:-$DEFAULT_BIN}"
+else
+  TARGET_VERSION=""
+  BIN="${first:-$DEFAULT_BIN}"
+fi
+
+log() { printf '%s\n' "$*"; }
+
+if [ ! -x "$BIN" ]; then
+  log "ERRO: binário não encontrado ou não executável: $BIN" >&2
+  log "Instale a versão desejada do OpenCode antes de reaplicar o rebrand." >&2
+  exit 1
+fi
+if [ ! -f "$REBRAND" ]; then
+  log "ERRO: script de rebrand não encontrado: $REBRAND" >&2
+  exit 1
+fi
+
+current_binary="$("$BIN" --version 2>&1 || true)"
+current_version="$(cat "$VERSION_FILE" 2>/dev/null || true)"
+[ -n "$current_version" ] || current_version="0.1.0"
+
+log "Binário: $BIN"
+log "Versão do binário: $current_binary"
+log "Versão do CODE: $current_version"
+if [ -n "$TARGET_VERSION" ]; then
+  log "Nova versão do CODE: $TARGET_VERSION"
+fi
+
+# --check retorna 0 quando já está rebrandado e 1 quando há o que substituir.
+need_rebrand=0
+if ! python3 "$REBRAND" --check "$BIN" >/dev/null 2>&1; then
+  need_rebrand=1
+fi
+if [ "$need_rebrand" -eq 0 ] && [ -z "$TARGET_VERSION" ]; then
+  log "Rebrand já aplicado e versão do CODE inalterada — nada a fazer."
+  "$WRAPPER" --version 2>/dev/null || true
+  exit 0
+fi
+
+if [ "$need_rebrand" -eq 0 ]; then
+  log "Rebrand já aplicado; apenas a versão do CODE será atualizada."
+else
+  log "Este binário ainda está sem o rebrand coded-V1."
+fi
+if [ "$BIN" != "$DEFAULT_BIN" ]; then
+  log "AVISO: o wrapper aponta para $DEFAULT_BIN."
+  log "Se quiser usar este binário, copie-o para lá você mesmo."
+fi
+
+if [ -t 0 ]; then
+  read -r -p "Aplicar as alterações acima? [s/N] " answer
+else
+  answer="${CODED_UPDATE_CONFIRM:-}"
+fi
+case "$answer" in
+  s|S|sim|SIM|yes|YES|1|true|TRUE) ;;
+  *) log "Cancelado. Nenhum arquivo foi alterado."; exit 1 ;;
+esac
+
+stamp="$(date +%Y%m%d-%H%M%S)"
+
+if [ -n "$TARGET_VERSION" ]; then
+  backup_version="${VERSION_FILE}.bak-$stamp"
+  cp -p "$VERSION_FILE" "$backup_version" 2>/dev/null || true
+  printf '%s\n' "$TARGET_VERSION" > "$VERSION_FILE"
+  log "Versão do CODE atualizada para $TARGET_VERSION (backup: $backup_version)."
+fi
+
+if [ "$need_rebrand" -eq 1 ]; then
+  backup_bin="${BIN}.pristine-$stamp"
+  cp -p "$BIN" "$backup_bin"
+  log "Backup do binário original: $backup_bin"
+  python3 "$REBRAND" "$BIN"
+
+  new_binary="$("$BIN" --version 2>&1 || true)"
+  log "Versão do binário após o rebrand: $new_binary"
+  if ! "$BIN" --help 2>&1 | grep -q 'Coded-V1'; then
+    log "ERRO: o rebrand não apareceu na ajuda do CLI." >&2
+    log "Restaure com: cp -p '$backup_bin' '$BIN'" >&2
+    exit 1
+  fi
+fi
+
+"$WRAPPER" --version 2>/dev/null || true
+python3 "$REBRAND" --check "$BIN" || true
+log "Concluído. Reinicie o OpenCode/TUI para ver o título e as alterações."

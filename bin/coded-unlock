@@ -1,0 +1,58 @@
+#!/usr/bin/env bash
+# CODE — autoriza alterações nos arquivos do coded sem expiração.
+# O comando /update continua isento; o modo UPDATE ativo exige token.
+set -euo pipefail
+
+TOKEN_FILE="${HOME}/.config/opencode/.coded-token"
+AUTH_FILE="${HOME}/.config/opencode/.coded-auth"
+LICENSE_FILE="${HOME}/.config/opencode/.coded-dev-license.json"
+
+license_active() {
+  [ -f "$LICENSE_FILE" ] || return 1
+  python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); sys.exit(0 if d.get("active") is True else 1)' "$LICENSE_FILE" 2>/dev/null
+}
+
+usage() {
+  echo "Uso: coded-unlock <token> | coded-unlock status | coded-unlock lock" >&2
+}
+
+if [ ! -f "$TOKEN_FILE" ]; then
+  echo "ERRO: arquivo de token não encontrado: $TOKEN_FILE" >&2
+  exit 1
+fi
+
+case "${1:-}" in
+  status)
+    if license_active; then
+      echo "CODE desbloqueado permanentemente (licença do Modo Desenvolvedor)."
+    elif [ -f "$AUTH_FILE" ]; then
+      echo "CODE desbloqueado permanentemente (use 'coded-unlock lock' para bloquear)."
+    else
+      echo "CODE bloqueado (sem autorização ativa)."
+    fi
+    ;;
+  lock)
+    rm -f "$AUTH_FILE"
+    if license_active; then
+      echo "CODE bloqueado novamente. A licença paga do Modo Desenvolvedor permanece ativa."
+    else
+      echo "CODE bloqueado novamente."
+    fi
+    ;;
+  "")
+    usage
+    exit 2
+    ;;
+  *)
+    provided="$1"
+    expected="$(cat "$TOKEN_FILE")"
+    if [ "$provided" != "$expected" ]; then
+      echo "Token inválido. Nenhuma autorização foi concedida." >&2
+      exit 1
+    fi
+    umask 077
+    printf 'permanent\n' > "$AUTH_FILE"
+    chmod 600 "$AUTH_FILE"
+    echo "CODE desbloqueado permanentemente. O comando /update continua isento; o modo UPDATE ativo exige token."
+    ;;
+esac

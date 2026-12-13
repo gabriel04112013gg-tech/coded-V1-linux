@@ -1,0 +1,24 @@
+# Binários e artefatos grandes (apenas na raiz do repositório)
+/opencode
+/opencode.*
+*.bak
+*.pristine-*
+
+# Segredos e dados de sessão (nunca versionar)
+service.json
+memory/MEMORY.md
+memory/INDEX.md
+memory/sessions/
+hydra.restore
+*.restore
+outputs/
+*.out
+.coded-token
+.coded-auth
+CODE-TOKEN.txt
+
+# Gerados pelo Python / SO
+__pycache__/
+*.py[cod]
+.DS_Store
+*.log

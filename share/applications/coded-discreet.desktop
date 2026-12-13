@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=CODE Discreto
+GenericName=Janela discreta do CODE
+Comment=Janela do CODE na borda, opaca apenas com o mouse em cima
+Exec=/usr/bin/env bash /home/gabriel-137/.local/bin/coded-discreet start
+Icon=/home/gabriel-137/.local/share/icons/coded-v1.png
+Terminal=false
+Categories=Development;Utility;
+Keywords=code;coded;discreto;hover;
+StartupNotify=false

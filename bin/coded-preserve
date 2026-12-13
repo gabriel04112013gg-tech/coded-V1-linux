@@ -1,0 +1,92 @@
+#!/usr/bin/env bash
+# CODE — preservação automática após QUALQUER atualização do OpenCode.
+#
+# Detecta troca de versão do binário (ou rebrand ausente), reaplica o rebrand
+# coded-V1 e restaura TODOS os arquivos do CODE a partir do pacote local
+# ~/.local/share/coded/release. Idempotente: sem mudança, não faz nada.
+#
+# Uso: coded-preserve [--force] [--check]
+set -uo pipefail
+
+HOME_DIR="${HOME:-/home/gabriel-137}"
+BIN="${HOME_DIR}/.opencode/bin/opencode"
+STATE_DIR="${HOME_DIR}/.local/share/coded"
+STATE_FILE="${STATE_DIR}/.opencode-version"
+RELEASE_DIR="${STATE_DIR}/release"
+INSTALL_SH="${RELEASE_DIR}/install.sh"
+REBRAND="${STATE_DIR}/rebrand.py"
+LOG="${STATE_DIR}/preserve.log"
+
+FORCE=0
+CHECK_ONLY=0
+for arg in "$@"; do
+  case "$arg" in
+    --force) FORCE=1 ;;
+    --check) CHECK_ONLY=1 ;;
+    *) echo "Uso: coded-preserve [--force] [--check]" >&2; exit 2 ;;
+  esac
+done
+
+log() {
+  printf '[coded-preserve] %s\n' "$*"
+  echo "$(date '+%F %T') $*" >> "$LOG" 2>/dev/null || true
+}
+
+if [ ! -x "$BIN" ]; then
+  log "ERRO: binário do OpenCode não encontrado: $BIN"
+  exit 1
+fi
+
+current="$("$BIN" --version 2>&1 | head -1)"
+recorded="$(cat "$STATE_FILE" 2>/dev/null || true)"
+log "binário atual: $current | registrado: ${recorded:-<nenhum>}"
+
+if [ "$CHECK_ONLY" -eq 1 ]; then
+  if [ "$current" != "$recorded" ]; then log "ATUALIZAÇÃO PENDENTE"; exit 10; fi
+  if ! python3 "$REBRAND" --check "$BIN" >/dev/null 2>&1; then log "REBRAND AUSENTE"; exit 11; fi
+  log "OK — nada a fazer"
+  exit 0
+fi
+
+need=0
+[ "$current" != "$recorded" ] && need=1
+if ! python3 "$REBRAND" --check "$BIN" >/dev/null 2>&1; then need=1; fi
+[ "$FORCE" -eq 1 ] && need=1
+if [ "$need" -eq 0 ]; then
+  log "Sem mudanças — CODE preservado."
+  exit 0
+fi
+
+stamp="$(date +%Y%m%d-%H%M%S)"
+
+# 1. Backup do binário recém-instalado (ainda sem rebrand).
+backup="${BIN}.pristine-${stamp}"
+cp -p "$BIN" "$backup"
+log "Backup do binário: $backup"
+
+# 2. Reaplica o rebrand no binário novo.
+python3 "$REBRAND" "$BIN"
+if ! "$BIN" --help 2>&1 | grep -q 'Coded-V1'; then
+  log "ERRO: rebrand falhou; restaurando backup."
+  cp -p "$backup" "$BIN"
+  exit 1
+fi
+log "Rebrand reaplicado: $("$BIN" --version 2>&1 | head -1)"
+
+# 3. Restaura TODOS os arquivos do CODE a partir do pacote local.
+if [ -x "$INSTALL_SH" ]; then
+  if "$INSTALL_SH" --yes --no-apps >>"$LOG" 2>&1; then
+    log "Arquivos do CODE restaurados a partir de $RELEASE_DIR"
+  else
+    log "AVISO: install.sh retornou erro; veja $LOG"
+  fi
+else
+  log "AVISO: pacote local não encontrado — só o rebrand foi reaplicado."
+fi
+
+# 4. Registra a versão processada.
+mkdir -p "$STATE_DIR"
+printf '%s\n' "$current" > "$STATE_FILE"
+log "Versão registrada: $current"
+log "Concluído. Reinicie o TUI para ver o título rebrandado."
+exit 0

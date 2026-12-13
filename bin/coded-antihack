@@ -1,0 +1,142 @@
+#!/usr/bin/env bash
+# CODE — segurança anti-hack opcional, baseada em ClamAV (antiviral real).
+# Uso: coded-antihack enable|disable|start|stop|status|scan|test|alert|setup
+set -uo pipefail
+
+BIN_DIR="${HOME}/.local/bin"
+CFG_DIR="${HOME}/.config/opencode"
+SEC_FILE="${CFG_DIR}/coded-security.json"
+REPORT="${CFG_DIR}/coded-virus-report.json"
+PID_FILE="/tmp/opencode/coded-antihack.pid"
+LOG="/tmp/opencode/coded-antihack.log"
+INTERVAL="${CODED_ANTIHACK_INTERVAL:-300}"
+
+write_security() {
+  mkdir -p "$CFG_DIR"
+  printf '{"enabled": %s}\n' "$1" > "$SEC_FILE"
+}
+
+read_security() {
+  python3 - "$SEC_FILE" <<'PY'
+import json, sys
+try:
+    print("1" if json.load(open(sys.argv[1], encoding="utf-8")).get("enabled") else "0")
+except Exception:
+    print("0")
+PY
+}
+
+run_scan() {
+  if ! command -v clamscan >/dev/null 2>&1; then
+    echo "ERRO: ClamAV não encontrado. Rode: coded-antihack setup" >&2
+    return 1
+  fi
+  local tmp out count
+  tmp="$(mktemp /tmp/opencode/coded-scan.XXXXXX)"
+  dirs=("${HOME}/Downloads" "${HOME}/Área de trabalho" "${HOME}/Projetos")
+  clamscan --infected --no-summary -r "${dirs[@]}" > "$tmp" 2>/dev/null || true
+  count="$(python3 - "$tmp" "$REPORT" <<'PY'
+import json, sys
+items = []
+for line in open(sys.argv[1], encoding="utf-8", errors="ignore"):
+    line = line.strip()
+    if line.endswith(" FOUND") and ": " in line:
+        path, name = line[:-6].rsplit(": ", 1)
+        items.append({"path": path, "name": name})
+json.dump({"items": items, "test": False}, open(sys.argv[2], "w", encoding="utf-8"), ensure_ascii=False, indent=2)
+print(len(items))
+PY
+)"
+  rm -f "$tmp"
+  echo "$count"
+}
+
+trigger_alert() {
+  nohup python3 "${BIN_DIR}/coded-alert.py" "$REPORT" >/dev/null 2>&1 &
+}
+
+watch_loop() {
+  while kill -0 "$$" 2>/dev/null; do
+    local count
+    count="$(run_scan 2>>"$LOG" | tail -1)"
+    if [ "${count:-0}" -gt 0 ] 2>/dev/null; then
+      echo "$(date -Is) — $count arquivo(s) suspeito(s)" >> "$LOG"
+      trigger_alert
+    fi
+    sleep "$INTERVAL"
+  done
+}
+
+running() {
+  [ -f "$PID_FILE" ] && kill -0 "$(cat "$PID_FILE" 2>/dev/null)" 2>/dev/null
+}
+
+case "${1:-status}" in
+  enable)
+    write_security 1
+    echo "Segurança anti-hack ATIVADA."
+    if command -v clamscan >/dev/null 2>&1; then
+      "$0" start
+    else
+      echo "AVISO: instale o ClamAV com: coded-antihack setup"
+    fi
+    ;;
+  disable)
+    write_security 0
+    "$0" stop
+    echo "Segurança anti-hack DESATIVADA."
+    ;;
+  start)
+    [ "$(read_security)" = "1" ] || { echo "Segurança anti-hack está desativada."; exit 1; }
+    command -v clamscan >/dev/null || { echo "ERRO: ClamAV não instalado. Rode: coded-antihack setup" >&2; exit 1; }
+    if running; then echo "Monitor já ativo."; exit 0; fi
+    mkdir -p /tmp/opencode
+    ( watch_loop ) &
+    echo $! > "$PID_FILE"
+    echo "Monitor oculto iniciado (varredura a cada ${INTERVAL}s)."
+    ;;
+  stop)
+    if running; then kill "$(cat "$PID_FILE")" 2>/dev/null || true; fi
+    rm -f "$PID_FILE"
+    echo "Monitor encerrado."
+    ;;
+  scan)
+    count="$(run_scan)"
+    echo "Arquivos suspeitos: ${count:-0}"
+    if [ "${count:-0}" -gt 0 ]; then trigger_alert; fi
+    ;;
+  test)
+    mkdir -p "$CFG_DIR"
+    cat > "$REPORT" <<'JSON'
+{
+  "test": true,
+  "items": [
+    {"path": "/tmp/exemplo/infectado.exe", "name": "Eicar-Test-Signature (simulação)"},
+    {"path": "/tmp/exemplo/payload.js", "name": "WebShell.Generic (simulação)"}
+  ]
+}
+JSON
+    trigger_alert
+    echo "Teste de tela com vírus disparado (arquivos simulados)."
+    ;;
+  alert)
+    trigger_alert
+    echo "Alerta exibido."
+    ;;
+  status)
+    echo "Anti-hack: $([ "$(read_security)" = "1" ] && echo ATIVADA || echo DESATIVADA)"
+    echo "Monitor: $(running && echo ativo || echo inativo)"
+    echo "ClamAV: $(command -v clamscan || echo 'não instalado')"
+    ;;
+  setup)
+    echo "Para usar antiviral REAL instale o ClamAV (precisa de sudo):"
+    echo "  sudo apt-get update && sudo apt-get install -y clamav clamav-daemon"
+    echo "  sudo systemctl enable --now clamav-daemon"
+    echo "  sudo freshclam"
+    echo "Depois rode: coded-antihack enable"
+    ;;
+  *)
+    echo "Uso: coded-antihack enable|disable|start|stop|status|scan|test|alert|setup" >&2
+    exit 2
+    ;;
+esac

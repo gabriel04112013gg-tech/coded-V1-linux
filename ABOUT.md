@@ -1,0 +1,1 @@
+CODE — um MOD do OpenCode criado por Gabriel. Rebrand, título próprio, modos de programação, pets de desktop, sala multiplayer, aparência customizável, trava por token e segurança anti-hack opcional com ClamAV. O OpenCode é o template e o motor original; todos os créditos a ele.

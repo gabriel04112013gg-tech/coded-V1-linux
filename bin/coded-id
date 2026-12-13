@@ -1,0 +1,44 @@
+#!/usr/bin/env bash
+# CODE — ID da sala de programação multiplayer.
+set -euo pipefail
+
+CONFIG="${HOME}/.config/opencode/opencode.jsonc"
+
+read_id() {
+  python3 - "$CONFIG" <<'PY'
+import json, sys
+text = open(sys.argv[1], encoding="utf-8").read()
+lines = [l for l in text.splitlines() if not l.lstrip().startswith("//")]
+data = json.loads("\n".join(lines))
+print((data.get("coded") or {}).get("room_id", ""))
+PY
+}
+
+case "${1:-}" in
+  "")
+    id="$(read_id)"
+    if [ -z "$id" ]; then
+      echo "Nenhum ID de sala configurado. Rode: coded-id --new" >&2
+      exit 1
+    fi
+    echo "$id"
+    echo "Compartilhe este ID com quem vai programar com você na mesma sala."
+    ;;
+  --new)
+    new_id="$(python3 -c 'import uuid; print(uuid.uuid4())')"
+    python3 - "$CONFIG" "$new_id" <<'PY'
+import json, sys
+path, new_id = sys.argv[1], sys.argv[2]
+text = open(path, encoding="utf-8").read()
+lines = [l for l in text.splitlines() if not l.lstrip().startswith("//")]
+data = json.loads("\n".join(lines))
+data.setdefault("coded", {})["room_id"] = new_id
+open(path, "w", encoding="utf-8").write(json.dumps(data, indent=2, ensure_ascii=False) + "\n")
+PY
+    echo "Novo ID da sala: $new_id"
+    ;;
+  *)
+    echo "Uso: coded-id | coded-id --new" >&2
+    exit 2
+    ;;
+esac

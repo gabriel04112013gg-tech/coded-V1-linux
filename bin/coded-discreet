@@ -1,0 +1,84 @@
+#!/usr/bin/env bash
+# CODE — janela discreta: fica na borda, quase invisível, e fica opaca com o mouse em cima.
+# Requer X11 (o script força o GNOME Terminal a rodar via XWayland).
+set -uo pipefail
+
+PID_FILE="/tmp/opencode/coded-discreet.pid"
+WID_FILE="/tmp/opencode/coded-discreet.wid"
+TITLE="CODE Discreto"
+LOW="0x14000000"   # ~8% opaco
+HIGH="0xffffffff"  # 100%
+
+find_window() {
+  xdotool search --name "$TITLE" 2>/dev/null | tail -1
+}
+
+set_opacity() {
+  [ -n "${2:-}" ] && xprop -id "$1" -f _NET_WM_WINDOW_OPACITY 32c \
+    -set _NET_WM_WINDOW_OPACITY "$2" >/dev/null 2>&1 || true
+}
+
+running() {
+  [ -f "$PID_FILE" ] && kill -0 "$(cat "$PID_FILE" 2>/dev/null)" 2>/dev/null
+}
+
+watch_loop() {
+  local wid mouse_x mouse_y key value x0 y0 w h geo
+  wid="$(cat "$WID_FILE" 2>/dev/null || true)"
+  [ -n "$wid" ] || return 1
+  while kill -0 "$$" 2>/dev/null; do
+    xdotool getwindowgeometry --shell "$wid" >/dev/null 2>&1 || break
+    eval "$(xdotool getmouselocation --shell 2>/dev/null)"
+    geo="$(xdotool getwindowgeometry --shell "$wid" 2>/dev/null)"
+    x0=0; y0=0; w=0; h=0
+    while IFS='=' read -r key value; do
+      case "$key" in
+        X) x0="$value" ;; Y) y0="$value" ;; WIDTH) w="$value" ;; HEIGHT) h="$value" ;;
+      esac
+    done <<< "$geo"
+    if [ "$w" -gt 0 ] && [ "${X:-0}" -ge "$x0" ] && [ "${X:-0}" -le "$((x0 + w))" ] \
+       && [ "${Y:-0}" -ge "$y0" ] && [ "${Y:-0}" -le "$((y0 + h))" ]; then
+      set_opacity "$wid" "$HIGH"
+      xdotool windowraise "$wid" >/dev/null 2>&1 || true
+    else
+      set_opacity "$wid" "$LOW"
+    fi
+    sleep 0.3
+  done
+}
+
+start() {
+  if running; then echo "Modo discreto já está ativo."; return 0; fi
+  command -v xdotool >/dev/null || { echo "ERRO: xdotool não encontrado." >&2; exit 1; }
+  mkdir -p /tmp/opencode
+  GDK_BACKEND=x11 gnome-terminal --title="$TITLE" --geometry=100x28 >/dev/null 2>&1 &
+  sleep 3
+  local wid sw sh
+  wid="$(find_window)"
+  if [ -z "$wid" ]; then echo "ERRO: janela do terminal não foi encontrada (X11 indisponível?)." >&2; exit 1; fi
+  read -r sw sh < <(xdotool getdisplaygeometry 2>/dev/null || echo 1920 1080)
+  xdotool windowmove "$wid" "$((sw - 180))" 90 >/dev/null 2>&1 || true
+  printf '%s\n' "$wid" > "$WID_FILE"
+  set_opacity "$wid" "$LOW"
+  watch_loop &
+  echo $! > "$PID_FILE"
+  echo "Modo discreto ativo: a janela aparece ao passar o mouse."
+}
+
+stop() {
+  if running; then kill "$(cat "$PID_FILE")" 2>/dev/null || true; fi
+  rm -f "$PID_FILE"
+  local wid
+  wid="$(cat "$WID_FILE" 2>/dev/null || true)"
+  [ -n "$wid" ] && set_opacity "$wid" "$HIGH"
+  rm -f "$WID_FILE"
+  echo "Modo discreto desativado."
+}
+
+case "${1:-}" in
+  start) start ;;
+  stop) stop ;;
+  toggle) running && stop || start ;;
+  status) running && echo "Modo discreto ATIVO." || echo "Modo discreto INATIVO." ;;
+  *) echo "Uso: coded-discreet start|stop|toggle|status" >&2; exit 2 ;;
+esac

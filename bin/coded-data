@@ -1,0 +1,221 @@
+#!/usr/bin/env python3
+"""CODE — exportar e importar os dados criados pelo usuário.
+
+Segredo nunca entra no pacote: token, auth, licença, credenciais de pagamento e
+banco de pagamentos ficam de fora. A importação sempre faz um backup de segurança
+antes de sobrescrever qualquer arquivo.
+"""
+
+import argparse
+import io
+import json
+import os
+import shutil
+import sys
+import tarfile
+import tempfile
+from datetime import datetime
+from pathlib import Path
+
+HOME = Path.home()
+MANIFEST = "coded-manifest.json"
+BACKUPS = HOME / ".local" / "share" / "coded" / "backups"
+
+# Itens que representam o trabalho do usuário no CODE.
+ITEMS = [
+    ".config/opencode",
+    ".local/share/coded",
+    ".config/autostart/opencode-autostart.desktop",
+    "Projetos/PetDesktop",
+]
+
+# Nunca exportar/importar credenciais, licenças nem estado financeiro.
+DENY_NAMES = {
+    ".coded-token",
+    ".coded-auth",
+    ".coded-dev-license.json",
+    "coded-pay.env",
+    "payments.db",
+    "payments.db-wal",
+    "payments.db-shm",
+}
+DENY_DIRS = {"__pycache__", "node_modules", ".git", "backups", ".venv", "venv"}
+DENY_EXT = (".pyc", ".pyo", ".tmp", ".swp")
+
+
+def stamp() -> str:
+    return datetime.now().strftime("%Y%m%d-%H%M%S")
+
+
+def excluded(name: str, is_dir: bool) -> bool:
+    if any(part in DENY_DIRS for part in name.split(os.sep)):
+        return True
+    if is_dir:
+        return False
+    if os.path.basename(name) in DENY_NAMES:
+        return True
+    if ".bak-" in os.path.basename(name):
+        return True
+    return os.path.basename(name).endswith(DENY_EXT)
+
+
+def filter_item(info: tarfile.TarInfo) -> tarfile.TarInfo | None:
+    if excluded(info.name.rstrip("/"), info.isdir()):
+        return None
+    return info
+
+
+def human(size: int) -> str:
+    for unit in ("B", "KB", "MB", "GB"):
+        if size < 1024:
+            return f"{size:.0f} {unit}" if unit == "B" else f"{size:.1f} {unit}"
+        size /= 1024
+    return f"{size:.1f} GB"
+
+
+def do_export(raw_dest: str) -> int:
+    dest = Path(os.path.expanduser(raw_dest.strip() or "~/Downloads")).expanduser()
+    if dest.is_dir() or not dest.suffix:
+        dest = dest / f"coded-dados-{stamp()}.tar.gz"
+    dest.parent.mkdir(parents=True, exist_ok=True)
+
+    manifest = {
+        "app": "CODE",
+        "kind": "user-data",
+        "created_at": datetime.now().isoformat(timespec="seconds"),
+        "items": ITEMS,
+        "excluded": sorted(DENY_NAMES | DENY_DIRS),
+    }
+    payload = json.dumps(manifest, ensure_ascii=False, indent=2).encode("utf-8")
+    count = 0
+    with tarfile.open(dest, "w:gz") as tar:
+        info = tarfile.TarInfo(MANIFEST)
+        info.size = len(payload)
+        info.mtime = int(datetime.now().timestamp())
+        tar.addfile(info, io.BytesIO(payload))
+        for item in ITEMS:
+            source = HOME / item
+            if source.exists():
+                tar.add(source, arcname=item, filter=filter_item)
+                count += 1
+    print(f"Exportados {count} itens para: {dest}")
+    print(f"Tamanho: {human(dest.stat().st_size)}")
+    print("Segredos (token/licencas/credenciais/pagamentos) foram excluidos.")
+    return 0
+
+
+def safe_members(tar: tarfile.TarFile) -> list[tarfile.TarInfo]:
+    members = []
+    for member in tar.getmembers():
+        name = member.name
+        if name.startswith("/") or ".." in Path(name).parts or name == MANIFEST:
+            continue
+        members.append(member)
+    return members
+
+
+def do_backup_current(items: list[str]) -> Path:
+    BACKUPS.mkdir(parents=True, exist_ok=True)
+    dest = BACKUPS / f"pre-import-{stamp()}.tar.gz"
+    with tarfile.open(dest, "w:gz") as tar:
+        for item in items:
+            source = HOME / item
+            if source.exists():
+                tar.add(source, arcname=item, filter=filter_item)
+    return dest
+
+
+def do_import(raw_src: str, yes: bool) -> int:
+    src = Path(os.path.expanduser(raw_src.strip())).expanduser()
+    if not src.is_file():
+        print(f"Erro: arquivo nao encontrado: {src}", file=sys.stderr)
+        return 1
+
+    with tarfile.open(src, "r:gz") as tar:
+        try:
+            manifest = json.loads(tar.extractfile(MANIFEST).read().decode("utf-8"))
+        except Exception:
+            print("Erro: pacote invalido (sem manifesto do CODE).", file=sys.stderr)
+            return 1
+        if manifest.get("app") != "CODE" or manifest.get("kind") != "user-data":
+            print("Erro: pacote nao e um backup de dados do CODE.", file=sys.stderr)
+            return 1
+        items = [i for i in manifest.get("items", []) if isinstance(i, str) and i in ITEMS]
+        if not items:
+            print("Erro: pacote sem itens restauraveis.", file=sys.stderr)
+            return 1
+        if not yes:
+            print("Confirmacao necessaria: rode com --yes.")
+            return 2
+
+        safety = do_backup_current(items)
+        print(f"Backup de seguranca do estado atual: {safety}")
+
+        with tempfile.TemporaryDirectory(prefix="coded-import-") as tmp:
+            root = Path(tmp)
+            for member in safe_members(tar):
+                target = root / member.name
+                target.parent.mkdir(parents=True, exist_ok=True)
+                fobj = tar.extractfile(member)
+                if member.isdir():
+                    target.mkdir(parents=True, exist_ok=True)
+                elif fobj is not None:
+                    with open(target, "wb") as out:
+                        shutil.copyfileobj(fobj, out)
+                    if member.mode:
+                        os.chmod(target, member.mode & 0o777)
+
+            restored = 0
+            for item in items:
+                source = root / item
+                dest = HOME / item
+                if not source.exists():
+                    continue
+                if dest.exists():
+                    if dest.is_dir() and not dest.is_symlink():
+                        shutil.rmtree(dest)
+                    else:
+                        dest.unlink()
+                dest.parent.mkdir(parents=True, exist_ok=True)
+                shutil.move(str(source), str(dest))
+                restored += 1
+
+    print(f"Restaurados {restored} itens do backup: {src}")
+    print("Rode /reload no CODE para recarregar plugins/configuracoes.")
+    return 0
+
+
+def do_list() -> int:
+    folders = [HOME / "Downloads", BACKUPS]
+    found = []
+    for folder in folders:
+        if folder.is_dir():
+            found.extend(folder.glob("coded-dados-*.tar.gz"))
+            found.extend(folder.glob("pre-import-*.tar.gz"))
+    if not found:
+        print("Nenhum backup encontrado em ~/Downloads nem ~/.local/share/coded/backups.")
+        return 0
+    for file in sorted(set(found), key=lambda p: p.stat().st_mtime, reverse=True)[:20]:
+        print(f"{file.stat().st_mtime:.0f}\t{human(file.stat().st_size)}\t{file}")
+    return 0
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description="Exportar/importar dados do CODE")
+    sub = parser.add_subparsers(dest="command", required=True)
+    export = sub.add_parser("export", help="criar arquivo de backup")
+    export.add_argument("dest", nargs="?", default="", help="arquivo ou pasta de destino")
+    imp = sub.add_parser("import", help="restaurar de um backup")
+    imp.add_argument("src", help="arquivo .tar.gz")
+    imp.add_argument("--yes", action="store_true", help="confirmar sobrescrita")
+    sub.add_parser("list", help="listar backups disponiveis")
+    args = parser.parse_args()
+    if args.command == "export":
+        return do_export(args.dest)
+    if args.command == "import":
+        return do_import(args.src, args.yes)
+    return do_list()
+
+
+if __name__ == "__main__":
+    sys.exit(main())

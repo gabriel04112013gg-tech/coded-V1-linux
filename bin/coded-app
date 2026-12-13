@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+# Launcher do aplicativo CODE (usado pelo arquivo .desktop)
+cd "${HOME}" || exit 1
+printf '\033]0;CODE\007'
+"${HOME}/.local/bin/coded" "$@"
+rc=$?
+if [ "$rc" -ne 0 ]; then
+  echo "CODE saiu com código $rc" >&2
+fi
+echo "Pressione Enter para fechar..."
+read -r

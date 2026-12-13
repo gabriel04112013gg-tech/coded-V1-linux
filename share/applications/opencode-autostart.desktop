@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=CODE — ritual de boot
+Comment=Abre o CODE com voz, abre o brasilbitcoin e fala a frase filosófica
+Exec=/home/gabriel-137/.local/bin/coded-boot-ritual
+Terminal=false
+X-GNOME-Autostart-enabled=true
+NoDisplay=false

@@ -1,0 +1,2 @@
+# Única dependência de execução
+PyQt6>=6.6

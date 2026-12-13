@@ -1,0 +1,71 @@
+#!/usr/bin/env bash
+# CODE — aplica fundo/images/opacidade no terminal (o que ele suportar).
+set -euo pipefail
+
+FILE="${HOME}/.config/opencode/coded-appearance.json"
+SCHEMA_BASE="org.gnome.Terminal.Legacy.Profile:/org/gnome/terminal/legacy/profiles:/"
+
+read_field() {
+  python3 - "$FILE" "$1" <<'PY'
+import json, sys
+try:
+    data = json.load(open(sys.argv[1], encoding="utf-8"))
+except Exception:
+    data = {}
+print(data.get(sys.argv[2], ""))
+PY
+}
+
+write_field() {
+  python3 - "$FILE" "$1" "$2" <<'PY'
+import json, sys
+path, key, value = sys.argv[1], sys.argv[2], sys.argv[3]
+try:
+    data = json.load(open(path, encoding="utf-8"))
+except Exception:
+    data = {}
+if key == "opacity":
+    value = max(0, min(100, int(value or 100)))
+data[key] = value
+with open(path, "w", encoding="utf-8") as f:
+    json.dump(data, f, indent=2, ensure_ascii=False)
+    f.write("\n")
+PY
+}
+
+apply() {
+  [ -f "$FILE" ] || { echo "Nenhuma configuração de aparência em $FILE"; return 0; }
+  local mode opacity transparency profile schema
+  mode="$(read_field mode)"
+  opacity="$(read_field opacity)"
+  [ -n "$opacity" ] || opacity=100
+  transparency=$((100 - opacity))
+
+  if command -v gsettings >/dev/null 2>&1; then
+    profile="$(gsettings get org.gnome.Terminal.ProfilesList default 2>/dev/null | tr -d "'" || true)"
+    if [ -n "$profile" ]; then
+      schema="${SCHEMA_BASE}:${profile}/"
+      gsettings set "$schema" use-transparent-background true 2>/dev/null || true
+      gsettings set "$schema" background-transparency-percent "$transparency" 2>/dev/null || true
+    fi
+  fi
+
+  echo "Modo: $mode | opacidade: $opacity% (transparência $transparency%)"
+  if [ "$mode" = "image" ]; then
+    image="$(read_field image)"
+    echo "Imagem configurada: ${image:-nenhuma}"
+    echo "AVISO: o GNOME Terminal não suporta imagem de fundo; a imagem fica registrada e o TUI usa fundo transparente."
+    echo "       Para ver a imagem, use um terminal com suporte a background image (ex.: Konsole, Tilix)."
+  fi
+}
+
+case "${1:-}" in
+  apply) apply ;;
+  status)
+    if [ -f "$FILE" ]; then cat "$FILE"; else echo "Sem configuração de aparência."; fi
+    ;;
+  color) write_field mode color; write_field color "${2:-#0d1117}"; echo "Cor salva: ${2:-#0d1117} (use o menu de fundo no TUI para aplicar ao tema)";;
+  image) write_field mode image; write_field image "${2:-}"; apply;;
+  opacity) write_field opacity "${2:-100}"; apply;;
+  *) echo "Uso: coded-appearance apply|status|color <hex>|image <caminho>|opacity <0-100>" >&2; exit 2;;
+esac

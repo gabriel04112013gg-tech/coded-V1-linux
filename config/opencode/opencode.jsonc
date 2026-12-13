@@ -1,0 +1,47 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+  "default_agent": "pentester",
+  "instructions": [
+    "__HOME__/.config/opencode/pentest/INSTRUCTIONS.md",
+    "__HOME__/.config/opencode/memory/RULES.md"
+  ],
+  "plugins": [
+    "__HOME__/.config/opencode/plugins/shared-memory",
+    "__HOME__/.config/opencode/plugins/coded-guard"
+  ],
+  "permissions": [
+    {
+      "action": "shell",
+      "resource": "*",
+      "effect": "ask"
+    },
+    {
+      "action": "edit",
+      "resource": "*",
+      "effect": "ask"
+    },
+    {
+      "action": "skill",
+      "resource": "*",
+      "effect": "allow"
+    },
+    {
+      "action": "subagent",
+      "resource": "*",
+      "effect": "allow"
+    },
+    {
+      "action": "webfetch",
+      "resource": "*",
+      "effect": "allow"
+    },
+    {
+      "action": "websearch",
+      "resource": "*",
+      "effect": "allow"
+    }
+  ],
+  "coded": {
+    "room_id": "__ROOM_ID__"
+  }
+}

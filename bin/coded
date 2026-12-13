@@ -1,0 +1,54 @@
+#!/usr/bin/env bash
+# CODE (coded-V1) — OpenCode rebrandado, com preservação automática.
+VERSION_FILE="${HOME}/.local/share/coded/VERSION"
+PRESERVE="${HOME}/.local/bin/coded-preserve"
+
+case "$1" in
+  --version|-v)
+    version="$(cat "$VERSION_FILE" 2>/dev/null || true)"
+    [ -n "$version" ] || version="0.1.0"
+    echo "CODE v${version}"
+    exit 0
+    ;;
+esac
+
+# Se o OpenCode foi atualizado desde a última execução, reaplica o CODE
+# antes de abrir. Silencioso quando não há nada a fazer.
+if [ -x "$PRESERVE" ]; then
+  "$PRESERVE" >/dev/null 2>&1 || true
+fi
+
+falar() {
+  [ -n "${CODE_NO_VOICE:-}${CODE_NO_WELCOME:-}" ] && return 0
+  [ -x "${HOME}/.local/bin/code-voice" ] || return 0
+  timeout 15 "${HOME}/.local/bin/code-voice" --say "$1" >/dev/null 2>&1 </dev/null
+}
+
+com_voz=0
+welcome_pid=""
+
+despedir() {
+  [ "$com_voz" -eq 1 ] || return 0
+  if [ -n "$welcome_pid" ]; then
+    kill "$welcome_pid" 2>/dev/null || true
+    wait "$welcome_pid" 2>/dev/null || true
+    welcome_pid=""
+  fi
+  falar "Até mais, senhor!"
+}
+
+case "${1:-}" in
+  run|attach|serve|db|mcp|auth|agent|models|session|project|upgrade|uninstall|completion|debug|info|help|--help|-h)
+    ;;
+  *)
+    com_voz=1
+    trap 'rc=$?; despedir; exit $rc' INT TERM HUP
+    falar "Seja bem-vindo, senhor!" &
+    welcome_pid=$!
+    ;;
+esac
+
+"${HOME}/.opencode/bin/opencode" "$@"
+rc=$?
+despedir
+exit "$rc"

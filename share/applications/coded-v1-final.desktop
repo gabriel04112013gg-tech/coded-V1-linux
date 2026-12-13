@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=CODE
+GenericName=Assistente de programação
+Comment=CODE (coded-V1) — OpenCode rebrandado, agente de programação no terminal
+Exec=gnome-terminal -- /home/gabriel-137/.local/bin/coded-app
+Icon=/home/gabriel-137/.local/share/icons/coded-v1.png
+Terminal=false
+Categories=Development;
+Keywords=code;ia;agent;terminal;opencode;coded;
+StartupNotify=true
+NoDisplay=false

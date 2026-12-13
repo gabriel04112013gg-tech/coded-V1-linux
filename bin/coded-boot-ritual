@@ -1,0 +1,124 @@
+#!/usr/bin/env bash
+# RITUAL DE BOOT — CODE (coded-V1) + brasilbitcoin + voz firme e filosófica
+# Chamado por ~/.config/autostart/opencode-autostart.desktop ao iniciar a sessão gráfica.
+# Uso: coded-boot-ritual          -> executa o ritual
+#      coded-boot-ritual --check  -> valida dependências sem abrir nada nem falar
+set -u
+
+LOG="/tmp/opencode/coded-boot-ritual.log"
+MP3="/tmp/opencode/boot-ritual-voz.mp3"
+SITE="https://brasilbitcoin.com.br"
+FRASE="Trabalhe. Bitcoin não se ganha sozinho."
+PY="$HOME/Projetos/code-voice/.venv/bin/python"
+OPCODE_BIN="/home/gabriel-137/.opencode/bin/opencode"
+
+# Considera apenas o TUI. O processo "opencode serve --service" não conta:
+# se ele estiver ativo no boot, o TUI ainda precisa abrir para falar a saudação.
+code_tui_ativo() {
+  pgrep -af '/home/gabriel-137/.opencode/bin/[o]pencode' 2>/dev/null \
+    | grep -vE 'serve|service' | grep -q .
+}
+
+mkdir -p /tmp/opencode
+
+# ------------------------------- modo verificação -----------------------
+if [ "${1:-}" = "--check" ]; then
+  echo " coded-boot-ritual --check (sem efeitos)"
+  falha=0
+  for c in gnome-terminal xdg-open spd-say; do
+    if command -v "$c" >/dev/null 2>&1; then echo "  [ok] $c"; else echo "  [FALTA] $c"; falha=1; fi
+  done
+  for f in "$HOME/.local/bin/coded-app" "$PY" "$OPCODE_BIN"; do
+    if [ -x "$f" ]; then echo "  [ok] $f"; else echo "  [FALTA] $f"; falha=1; fi
+  done
+  if "$PY" -c "import edge_tts, pygame" >/dev/null 2>&1; then
+    echo "  [ok] edge_tts + pygame no venv"
+  else
+    echo "  [FALTA] edge_tts/pygame no venv"; falha=1
+  fi
+  if grep -q 'coded-boot-ritual' "$HOME/.config/autostart/opencode-autostart.desktop" 2>/dev/null; then
+    echo "  [ok] autostart aponta para este script"
+  else
+    echo "  [AVISO] autostart ainda não aponta para este script"; falha=1
+  fi
+  bash -n "$0" && echo "  [ok] sintaxe do script"
+  echo "  frase: $FRASE"
+  echo "  site:  $SITE"
+  [ "$falha" -eq 0 ] && echo " RESULTADO: OK" || echo " RESULTADO: com pendências"
+  exit "$falha"
+fi
+
+# --------------------------------- log ----------------------------------
+exec > >(tee -a "$LOG") 2>&1
+echo "=== ritual de boot — $(date '+%Y-%m-%d %H:%M:%S') ==="
+
+# 1) Abre o CODE com a voz de início (wrapper coded, não o binário direto)
+if code_tui_ativo; then
+  echo "[1/4] CODE já está em execução; pulando abertura."
+else
+  echo "[1/4] Abrindo o CODE com saudação..."
+  /usr/bin/gnome-terminal -- "$HOME/.local/bin/coded-app" >/dev/null 2>&1 &
+fi
+
+# 2) Espera o processo do CODE aparecer (máx. 60 s)
+echo "[2/4] Aguardando o opencode..."
+for i in $(seq 1 60); do
+  code_tui_ativo && break
+  sleep 1
+done
+if code_tui_ativo; then
+  echo "      CODE ativo."
+else
+  echo "      AVISO: opencode não detectado em 60 s; seguindo mesmo assim."
+fi
+
+# 3) Espera a voz de início terminar para não sobrepor as falas (máx. 30 s)
+echo "[3/4] Aguardando a saudação terminar..."
+for i in $(seq 1 30); do
+  pgrep -f '[c]ode_voice.py --say' >/dev/null 2>&1 || break
+  sleep 1
+done
+sleep 1
+
+# 4) Abre o site e fala a frase com timbre firme e filosófico
+echo "[4/4] Abrindo $SITE ..."
+xdg-open "$SITE" >/dev/null 2>&1 &
+echo "      Site solicitado ao navegador padrão."
+
+echo "      Falando: $FRASE"
+if [ -x "$PY" ]; then
+  FRASE="$FRASE" MP3="$MP3" "$PY" - <<'PY' >/dev/null 2>&1
+import asyncio, os, time
+import edge_tts
+import pygame
+
+frase = os.environ["FRASE"]
+mp3 = os.environ["MP3"]
+
+async def main():
+    await edge_tts.Communicate(
+        frase, "pt-BR-AntonioNeural", rate="-12%", pitch="-8Hz"
+    ).save(mp3)
+
+asyncio.run(main())
+pygame.mixer.init()
+pygame.mixer.music.load(mp3)
+pygame.mixer.music.play()
+deadline = time.time() + max(12.0, len(frase) * 0.3)
+while pygame.mixer.music.get_busy() and time.time() < deadline:
+    time.sleep(0.05)
+pygame.mixer.music.stop()
+PY
+  rc=$?
+  if [ "$rc" -eq 0 ]; then
+    echo "      Fala concluída (edge-tts pt-BR-AntonioNeural, firme/filosófica)."
+  else
+    echo "      AVISO: edge-tts falhou (rc=$rc); usando spd-say local."
+    timeout 20 spd-say -w -l pt-BR -r -10 "$FRASE" >/dev/null 2>&1 || true
+  fi
+else
+  echo "      AVISO: venv não encontrado; usando spd-say local."
+  timeout 20 spd-say -w -l pt-BR -r -10 "$FRASE" >/dev/null 2>&1 || true
+fi
+
+echo "=== ritual concluído — $(date '+%Y-%m-%d %H:%M:%S') ==="

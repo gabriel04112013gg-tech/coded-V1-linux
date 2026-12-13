@@ -26,7 +26,48 @@
 
 ## Modos e arquitetura
 
-Veja [MODOS.md](MODOS.md) — o que é nativo do OpenCode, o que adicionamos, a lista de agents/commands desta edição e como funciona o `coded-unlock`.
+O **OpenCode** é o motor; o **CODE** é a camada de identidade, modos, trava e preservação adicionada sobre ele. Detalhes em [MODOS.md](MODOS.md).
+
+### O que vem no OpenCode (nativo)
+
+| Recurso | Função |
+|---|---|
+| **build** | Agente padrão, acesso total para desenvolver |
+| **plan** | Somente leitura — analisa sem editar |
+| **general** | Subagente para buscas e tarefas múltiplas |
+| **CLI/TUI/Desktop/Web** | Interfaces; `Tab` troca de agente |
+| **Providers / MCP / skills / themes** | Modelos, ferramentas e personalização |
+| **Permissões e sessões** | `ask`/`allow`, worktrees, Code Mode, subagents |
+
+### O que adicionamos no CODE
+
+| Camada | O que é |
+|---|---|
+| **Rebrand** | `OpenCode → Coded-V1` no bytecode e logo base64 |
+| **Wrapper `coded`** | Saudação, preservação e execução do binário |
+| **`coded-preserve`** | Reaplica o CODE após cada atualização do OpenCode |
+| **`coded-update`** | Rebrand/versão com backup e verificação |
+| **`coded-unlock`** | Trava de propriedade com token local |
+| **`coded-id` / `coded-data`** | Sala multiplayer e export/import com filtro anti-segredos |
+| **`coded-guard`** | Protege arquivos do CODE; `/update` é isento |
+| **Agents, commands, plugins, tema e pets** | Camada de modos e identidade do CODE |
+| **Removido** | CODED Pay, webhook, banco, licença paga e checkout |
+
+### Modos nesta edição
+
+- **Agents (26):** `automacao`, `autopilot`, `code`, `code-auditor`, `conselho`, `conselho-beam`, `conselho-big-pickle`, `conselho-deepseek`, `conselho-flint`, `conselho-hy4`, `conselho-iceman`, `conselho-mimo`, `conselho-nemotron-lightning`, `conselho-nemotron-vl`, `conselho-seaglass`, `conselho-tidepool`, `infra-pentester`, `llm-redteam`, `pensativo`, `pentester`, `pet-coded`, `recon`, `report-writer`, `update`, `voz`, `web-hunter`
+- **Commands (15):** `/audit`, `/automacao`, `/code`, `/conselho`, `/hunt`, `/pensativo`, `/pet-off`, `/pet-on`, `/recon`, `/report`, `/room`, `/scope`, `/update`, `/validate`, `/voz`
+- **Plugins:** `coded-guard`, `pet-lifecycle`, `settings-hub`, `shared-memory`, `title-brand`
+- **Padrão:** `pentester`
+
+### `coded-unlock` — trava de autoria
+
+- O `install.sh` gera o token (modo `600`) e o guarda **só na máquina** — nunca entra no repositório.
+- `coded-unlock <token>` libera alterações; `coded-unlock lock` revoga.
+- `/update` é **isento**; o agente `update` ativo exige token.
+- É trava de **dono/desenvolvedor local**, não verificação online: quem tem o token local desbloqueia.
+- Apoio é apenas por PIX (Gmail).
+
 
 ## Instalação
 

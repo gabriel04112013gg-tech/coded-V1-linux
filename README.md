@@ -5,9 +5,9 @@
 <p align="center">
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-yellow.svg" alt="License"></a>
   <img src="https://img.shields.io/badge/branch-main-blue.svg" alt="branch">
-  <img src="https://img.shields.io/github/commit-activity/t/gabriel04112013gg-tech/coded-V1?color=7c3aed" alt="commits">
-  <img src="https://img.shields.io/github/stars/gabriel04112013gg-tech/coded-V1?style=social" alt="stars">
-  <img src="https://img.shields.io/github/forks/gabriel04112013gg-tech/coded-V1?style=social" alt="forks">
+  <img src="https://img.shields.io/github/commit-activity/t/gabriel04112013gg-tech/coded-V1-linux?color=7c3aed" alt="commits">
+  <img src="https://img.shields.io/github/stars/gabriel04112013gg-tech/coded-V1-linux?style=social" alt="stars">
+  <img src="https://img.shields.io/github/forks/gabriel04112013gg-tech/coded-V1-linux?style=social" alt="forks">
   <img src="https://img.shields.io/badge/version-0.1.2-00e5ff" alt="version">
 </p>
 
